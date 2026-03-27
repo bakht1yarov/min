@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minesweeper</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+
+        body {
+            background-color: #c0c0c0; /* Classic Windows 95 Grey */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            font-family: 'Arial', sans-serif;
+        }
+
+        .game-window {
+            background: #c0c0c0;
+            border-top: 3px solid #fff;
+            border-left: 3px solid #fff;
+            border-right: 3px solid #808080;
+            border-bottom: 3px solid #808080;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .header {
+            background: #c0c0c0;
+            border-top: 3px solid #808080;
+            border-left: 3px solid #808080;
+            border-right: 3px solid #fff;
+            border-bottom: 3px solid #fff;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 15px;
+            font-family: 'VT323', monospace;
+            font-size: 2rem;
+            color: red;
+            background: #000; /* digital display bg */
+        }
+        
+        .header div { background: #000; }
+
+        .btn-smile {
+            width: 45px;
+            height: 45px;
+            background: #c0c0c0;
+            border-top: 3px solid #fff;
+            border-left: 3px solid #fff;
+            border-right: 3px solid #808080;
+            border-bottom: 3px solid #808080;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+        }
+
+        .btn-smile:active {
+            border-top: 3px solid #808080;
+            border-left: 3px solid #808080;
+            border-right: 3px solid #fff;
+            border-bottom: 3px solid #fff;
+        }
+
+        /* Board */
+        .board {
+            display: grid;
+            background: #808080;
+            border-top: 3px solid #808080;
+            border-left: 3px solid #808080;
+            border-right: 3px solid #fff;
+            border-bottom: 3px solid #fff;
+        }
+
+        .cell {
+            width: 30px;
+            height: 30px;
+            background: #c0c0c0;
+            border-top: 2px solid #fff;
+            border-left: 2px solid #fff;
+            border-right: 2px solid #808080;
+            border-bottom: 2px solid #808080;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.2rem;
+            font-weight: bold;
+            cursor: pointer;
+            user-select: none;
+            box-sizing: border-box;
+        }
+
+        .cell.checked {
+            border: 1px solid #808080;
+            background: #c0c0c0;
+        }
+
+        .cell.mine { background-color: red;}
+        .cell.flag { color: red; }
+
+    </style>
+</head>
+<body oncontextmenu="return false;">
+
+    <div class="game-window">
+        <div class="header">
+            <div id="mines-count" style="width: 50px; text-align: right;">010</div>
+            <div class="btn-smile" id="resetBtn" onclick="init()">🙂</div>
+            <div id="timer" style="width: 50px; text-align: left;">000</div>
+        </div>
+        
+        <div class="board" id="board"></div>
+    </div>
+
+    <script>
+        const boardEl = document.getElementById('board');
+        const minesCountEl = document.getElementById('mines-count');
+        const timerEl = document.getElementById('timer');
+        const resetBtn = document.getElementById('resetBtn');
+
+        let width = 10;
+        let numMines = 10;
+        let squares = [];
+        let isGameOver = false;
+        let flags = 0;
+        let timer = 0;
+        let timerInterval;
+        let gameStarted = false;
+
+        const colors = ['', 'blue', 'green', 'red', 'darkblue', 'brown', 'cyan', 'black', 'gray'];
+
+        function init() {
+            boardEl.innerHTML = '';
+            squares = [];
+            isGameOver = false;
+            flags = 0;
+            timer = 0;
+            gameStarted = false;
+            clearInterval(timerInterval);
+            timerEl.innerText = '000';
+            minesCountEl.innerText = String(numMines).padStart(3, '0');
+            resetBtn.innerText = '🙂';
+            
+            boardEl.style.gridTemplateColumns = `repeat(${width}, 30px)`;
+
+            // Shuffle array with mines
+            const bombsArray = Array(numMines).fill('mine');
+            const emptyArray = Array(width * width - numMines).fill('valid');
+            const gameArray = emptyArray.concat(bombsArray);
+            const shuffledArray = gameArray.sort(() => Math.random() - 0.5);
+
+            for (let i = 0; i < width * width; i++) {
+                const square = document.createElement('div');
+                square.setAttribute('id', i);
+                square.classList.add('cell', shuffledArray[i]);
+                boardEl.appendChild(square);
+                squares.push(square);
+
+                // Normal click
+                square.addEventListener('click', function(e) {
+                    click(square);
+                });
+
+                // Right click
+                square.addEventListener('contextmenu', function(e) {
+                    e.preventDefault();
+                    addFlag(square);
+                });
+            }
+
+            // add numbers
+            for (let i = 0; i < squares.length; i++) {
+                let total = 0;
+                const isLeftEdge = (i % width === 0);
+                const isRightEdge = (i % width === width - 1);
+
+                if (squares[i].classList.contains('valid')) {
+                    // Check all 8 neighbours
+                    if (i > 0 && !isLeftEdge && squares[i-1].classList.contains('mine')) total++; // left
+                    if (i > 9 && !isRightEdge && squares[i+1-width].classList.contains('mine')) total++; // top right
+                    if (i > 10 && squares[i-width].classList.contains('mine')) total++; // top
+                    if (i > 11 && !isLeftEdge && squares[i-1-width].classList.contains('mine')) total++; // top left
+                    if (i < 98 && !isRightEdge && squares[i+1].classList.contains('mine')) total++; // right
+                    if (i < 90 && !isLeftEdge && squares[i-1+width].classList.contains('mine')) total++; // bottom left
+                    if (i < 88 && !isRightEdge && squares[i+1+width].classList.contains('mine')) total++; // bottom right
+                    if (i < 89 && squares[i+width].classList.contains('mine')) total++; // bottom
+
+                    squares[i].setAttribute('data', total);
+                }
+            }
+        }
+
+        function addFlag(square) {
+            if (isGameOver) return;
+            if (!square.classList.contains('checked') && (flags < numMines)) {
+                if (!square.classList.contains('flag')) {
+                    square.classList.add('flag');
+                    square.innerText = '🚩';
+                    flags++;
+                    minesCountEl.innerText = String(numMines - flags).padStart(3, '0');
+                    checkForWin();
+                } else {
+                    square.classList.remove('flag');
+                    square.innerText = '';
+                    flags--;
+                    minesCountEl.innerText = String(numMines - flags).padStart(3, '0');
+                }
+            }
+        }
+
+        function click(square) {
+            let currentId = square.id;
+            if (isGameOver) return;
+            if (square.classList.contains('checked') || square.classList.contains('flag')) return;
+
+            if(!gameStarted) {
+                gameStarted = true;
+                timerInterval = setInterval(() => {
+                    timer++;
+                    timerEl.innerText = String(timer).padStart(3, '0');
+                }, 1000);
+            }
+
+            if (square.classList.contains('mine')) {
+                gameOver(square);
+            } else {
+                let total = square.getAttribute('data');
+                if (total != 0) {
+                    square.classList.add('checked');
+                    square.style.color = colors[total];
+                    square.innerText = total;
+                    return;
+                }
+                checkSquare(square, currentId);
+            }
+            square.classList.add('checked');
+            checkForWin(); // also check if we cleared all non-mines
+        }
+
+        function checkSquare(square, currentId) {
+            const isLeftEdge = (currentId % width === 0);
+            const isRightEdge = (currentId % width === width - 1);
+
+            // Recursive neighbor check
+            setTimeout(() => {
+                if (currentId > 0 && !isLeftEdge) {
+                    const newId = squares[parseInt(currentId) - 1].id;
+                    const newSquare = document.getElementById(newId);
+                    click(newSquare);
+                }
+                if (currentId > 9 && !isRightEdge) {
+                    const newId = squares[parseInt(currentId) + 1 - width].id;
+                    const newSquare = document.getElementById(newId);
+                    click(newSquare);
+                }
+                if (currentId > 10) {
+                    const newId = squares[parseInt(currentId) - width].id;
+                    const newSquare = document.getElementById(newId);
+                    click(newSquare);
+                }
+                if (currentId > 11 && !isLeftEdge) {
+                    const newId = squares[parseInt(currentId) - 1 - width].id;
+                    const newSquare = document.getElementById(newId);
+                    click(newSquare);
+                }
+                if (currentId < 98 && !isRightEdge) {
+                    const newId = squares[parseInt(currentId) + 1].id;
+                    const newSquare = document.getElementById(newId);
+                    click(newSquare);
+                }
+                if (currentId < 90 && !isLeftEdge) {
+                    const newId = squares[parseInt(currentId) - 1 + width].id;
+                    const newSquare = document.getElementById(newId);
+                    click(newSquare);
+                }
+                if (currentId < 88 && !isRightEdge) {
+                    const newId = squares[parseInt(currentId) + 1 + width].id;
+                    const newSquare = document.getElementById(newId);
+                    click(newSquare);
+                }
+                if (currentId < 89) {
+                    const newId = squares[parseInt(currentId) + width].id;
+                    const newSquare = document.getElementById(newId);
+                    click(newSquare);
+                }
+            }, 10);
+        }
+
+        function gameOver(square) {
+            isGameOver = true;
+            resetBtn.innerText = '😵';
+            clearInterval(timerInterval);
+
+            // Show all mines
+            squares.forEach(sq => {
+                if (sq.classList.contains('mine')) {
+                    sq.innerText = '💣';
+                    sq.classList.remove('mine');
+                    sq.classList.add('checked');
+                }
+            });
+        }
+
+        function checkForWin() {
+            let matches = 0;
+            // Two ways to win: flagged all mines correctly OR checked all valid squares
+            for (let i = 0; i < squares.length; i++) {
+                if (squares[i].classList.contains('flag') && squares[i].classList.contains('mine')) {
+                    matches++;
+                }
+            }
+            
+            // Check if all valid non-mine squares are checked
+            let checkedValid = 0;
+            for(let i = 0; i < squares.length; i++) {
+                if(squares[i].classList.contains('checked') && !squares[i].classList.contains('mine')) {
+                    checkedValid++;
+                }
+            }
+
+            if (matches === numMines || checkedValid === (width*width - numMines)) {
+                isGameOver = true;
+                resetBtn.innerText = '😎';
+                clearInterval(timerInterval);
+                minesCountEl.innerText = "000";
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
